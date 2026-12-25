@@ -37,15 +37,19 @@ The good answers came from an AI model. The bad ones were made up to test the ru
 uv run triage-pilot path/to/project tests/test_file.py::test_name
 ```
 
-It works with any model server that uses the OpenAI chat format, such as [Ollama](https://ollama.com) on your own computer. You bring your own key.
+It works with any model server that uses the OpenAI chat format. The easiest is [Ollama](https://ollama.com), which runs models on your own computer. Get the model first with `ollama pull qwen3.5:9b`, a download of 6.6 GB.
 
 | Setting | What it does | Normally |
 | --- | --- | --- |
 | `TRIAGE_PILOT_BASE_URL` | The address of the model's server | `http://127.0.0.1:11434/v1` |
-| `TRIAGE_PILOT_MODEL` | The name of the model | `qwen3:8b` |
+| `TRIAGE_PILOT_MODEL` | The name of the model | `qwen3.5:9b` |
 | `TRIAGE_PILOT_API_KEY` | Your own key, if the server needs one | none |
 
 If the model is not on your computer, the program lists the files it would send and asks first. Files that usually hold passwords, such as `.env`, are never sent.
+
+**Give the model room.** A model can only take in so much text at once. On graphics cards with less than 24 GB, Ollama limits it to 4,096 tokens, which is too little for the code of most projects. Open the settings of the Ollama app and move the context length to 16k or more. If you start Ollama in a terminal, set `OLLAMA_CONTEXT_LENGTH` to `16384` first. If there is too little room, Triage Pilot stops and tells you.
+
+**Large projects.** The model sees up to 40,000 characters of code: the test first, then the files named in the error or in the test. If one of those is too long, you are told.
 
 **No key?** Add `--question question.md`. Paste that file into any AI chat, save the reply in a file, and run the program again with `--answer` and that file.
 
@@ -59,6 +63,21 @@ RUN pip install -r requirements.txt
 USER 65534
 ```
 
+## Tried with a real model
+
+In December 2026, `qwen3.5:9b` got the 14 small bugs in this repository to fix, once each. It ran on a laptop with a 12 GB graphics card.
+
+- It fixed 13 of them, 12 at the first try. Each one took 9 to 36 seconds.
+- For the last one, it found no fix in three tries, and the report said so.
+- In an extra project, the test itself is wrong. The model noticed that and did not touch the code.
+- In another one, the model tried to copy the expected answer from the test into the code. That is why the report now warns you about copied answers.
+
+You can repeat this with your own model. It prints one line for each bug:
+
+```
+uv run python evals/run.py
+```
+
 ## What it does, step by step
 
 1. It runs all the tests and sees the failure for itself. If the test does not fail, it stops.
@@ -66,6 +85,8 @@ USER 65534
 3. It checks the change against fixed rules. The model has no say in them. A change may only touch files the model was shown, never the tests, and at most 40 lines. It may not start to run programs, open files, use the network or hide characters. A change that breaks a rule is never run.
 4. It runs all the tests again. The failing test has to pass, and every test that passed before has to pass still.
 5. If that fails, the model hears why and gets two more tries. If it works, you get `fix.patch` and a report.
+
+If the model finds that there is no good fix, for example because the test itself is wrong, the search ends there and the report says why.
 
 ## The sandbox
 
@@ -81,6 +102,7 @@ The tests attack this sandbox from the inside after every change to the code.
 ## What it cannot do
 
 - Passing tests do not prove that a fix is right. A model can still misunderstand what the code is for. Read the change.
+- A model can copy the expected answer from the test into the code. The report warns you if it contains a value that only the tests knew, but it cannot catch every trick.
 - The rules are a list, and a list can miss something clever.
 - A project that wants to fool you can fake its own test results, because its code runs next to the tests.
 - A container shares the kernel with the computer it runs on. For code that you really do not trust, use a separate virtual machine.
@@ -91,6 +113,6 @@ The tests attack this sandbox from the inside after every change to the code.
 uv run pytest
 ```
 
-Without Docker, the sandbox tests are skipped. The tests use a stand-in for the model, so they show that the program works, not how clever a model is.
+Without Docker, the sandbox tests are skipped. They use a stand-in for the model, so they show that the program works, not how good a model is.
 
 [MIT licence](LICENSE)

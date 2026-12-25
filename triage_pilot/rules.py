@@ -108,7 +108,9 @@ def _check_code(path: str, old: str, new: str, projects_own: set[str]) -> None:
         raise Refused(f"It adds invisible characters to {path}.")
     try:
         after = _uses(ast.parse(new))
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
+    except SyntaxError as exc:
+        raise Refused(f"{path} would no longer be valid Python: {exc.msg}, line {exc.lineno}.") from None
+    except (ValueError, RecursionError, MemoryError):
         raise Refused(f"{path} would no longer be valid Python.") from None
     try:
         before = _uses(ast.parse(old))
@@ -141,6 +143,27 @@ def _uses(tree: ast.AST) -> Counter[str]:
         elif isinstance(node, ast.Name) and node.id in RISKY_NAMES and id(node) not in inner:
             found[node.id] += 1
     return found
+
+
+def copied(shown: dict[str, str], changed: dict[str, str]) -> tuple[str, ...]:
+    """Values in the change that only the tests knew.
+
+    A model can write the expected answer into the code instead of working it out. Every test
+    passes then, so a person has to judge it.
+    """
+    expected = {value for path, text in shown.items() if is_test(path) for value in _values(text)}
+    known = "\n".join(text for path, text in shown.items() if not is_test(path))
+    return tuple(sorted(v for v in expected if v not in known and any(v in _values(text) for text in changed.values())))
+
+
+def _values(code: str) -> set[str]:
+    """The numbers and texts in some code. Single characters are left out, because they are everywhere."""
+    try:
+        nodes = ast.walk(ast.parse(code.removeprefix("\ufeff")))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return set()
+    return {str(n.value) for n in nodes
+            if isinstance(n, ast.Constant) and type(n.value) in (str, int, float) and len(str(n.value)) > 1}
 
 
 def _diff(path: str, old: str, new: str) -> list[str]:

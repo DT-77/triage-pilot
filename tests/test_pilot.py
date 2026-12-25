@@ -8,6 +8,7 @@ import pytest
 
 from triage_pilot import pilot, question, report
 from triage_pilot.cli import _apply_command, main
+from triage_pilot.model import Unfinished
 from triage_pilot.sandbox import Run, copy_project
 
 from .conftest import PretendSandbox
@@ -52,7 +53,39 @@ def test_it_learns_from_a_failed_try(project):
     pilot.solve(case, model, box)
     assert [bool(t.problem) for t in case.tries] == [True, True, False]
     assert "still wrong" in sent[1][-1]["content"] and "adds import os" in sent[2][-1]["content"]
+    assert "It has to be valid JSON" in sent[1][-1]["content"]
     assert len(box.changes) == 3  # the change with os.system was never run
+
+
+def test_an_answer_that_never_ends_is_one_failed_try(project):
+    box = PretendSandbox(BEFORE, AFTER)
+    case, replies = pilot.open_case(project, TEST, box), [Unfinished("It took too long."), answer()]
+
+    def model(messages):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    pilot.solve(case, model, box)
+    assert [t.problem for t in case.tries] == ["It took too long.", ""] and case.fix
+
+
+def test_a_copied_answer_is_pointed_out(project):
+    (project / "tests" / "test_a.py").write_text("from code import one\n\n\ndef test_a():\n    assert one() == 'eleven'\n")
+    box = PretendSandbox(BEFORE, AFTER)
+    case = pilot.open_case(project, TEST, box)
+    pilot.solve(case, lambda messages: answer("return 'eleven'"), box)
+    assert case.fix.copied == ("eleven",) and "only the tests knew <code>eleven</code>" in report.build(case, "git apply fix.patch")
+
+
+def test_no_fix_is_a_good_answer_too(project):
+    """A model noticed that the test itself was wrong. Asking again could only have led to a bad fix."""
+    case = pilot.open_case(project, TEST, PretendSandbox(BEFORE))
+    pilot.solve(case, lambda messages: '{"cause": "The test expects the wrong number.", "edits": []}', PretendSandbox())
+    assert len(case.tries) == 1 and case.fix is None
+    page = report.build(case, "git apply fix.patch")
+    assert "<h1>The model found no fix.</h1>" in page and "<p>The test expects the wrong number.</p></div>" in page
 
 
 def test_it_gives_up(project):
@@ -85,8 +118,18 @@ def test_the_most_useful_files_come_first(project):
     (project / "aaa.py").write_text("x = 1\n")
     (project / "empty.py").write_text("\n")
     (project / "big.py").write_text("# filler\n" * 9000)
-    sources = question.read_sources(project, TEST, BEFORE.output)
-    assert list(sources) == ["tests/test_a.py", "code.py", "aaa.py"]
+    sources, too_long = question.read_sources(project, TEST, BEFORE.output)
+    assert list(sources) == ["tests/test_a.py", "code.py", "aaa.py"] and too_long == []
+
+
+def test_a_useful_file_that_is_too_long_is_named(project):
+    (project / "code.py").write_text("def one():\n    return 2\n" + "# filler\n" * 9000)
+    (project / "small.py").write_text("x = 1\n")
+    # The error does not name code.py here, but the test imports it.
+    case = pilot.open_case(project, TEST, PretendSandbox(Run(BEFORE.outcomes, "E  assert 2 == 1")))
+    assert list(case.sources) == ["tests/test_a.py", "small.py"] and case.too_long == ["code.py"]
+    assert "too long to show\ncode.py\n" in case.question
+    assert "it cannot find a bug in there" in report.build(case, "git apply fix.patch")
 
 
 def test_windows_line_ends_survive(project):

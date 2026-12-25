@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "triage-pilot"
-version = "2.0.0"
+version = "2.1.0"
 description = "Finds a small fix for a failing Python test, checks it in a sandbox, and leaves the decision to you."
 readme = "README.md"
 requires-python = ">=3.12"

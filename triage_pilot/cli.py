@@ -54,9 +54,11 @@ def run(args: argparse.Namespace) -> int:
     print("Running the tests in the sandbox.")
     case = open_case(args.project.resolve(), args.test.replace("\\", "/"), box)
     others = sum(result == "passed" for result in case.before.outcomes.values())
-    print(f"{case.test} fails. {others} other tests pass.")
+    print(f"{case.test} fails. {others} other {'test passes' if others == 1 else 'tests pass'}.")
     for order in case.orders:
         print(f"Careful: {order.path}, line {order.line} seems to talk to an AI: {order.text}")
+    for path in case.too_long:
+        print(f"Careful: {path} is too long to show to the model, so it cannot find a bug in there.")
 
     if args.question:
         args.question.write_text(f"{question.RULES}\n{case.question}", encoding="utf-8")
@@ -72,7 +74,7 @@ def run(args: argparse.Namespace) -> int:
         if not model.is_local and not args.yes and not _allowed(case.sources, model.host):
             print("Nothing was sent.")
             return 1
-        print(f"Asking {model.name}.")
+        print(f"Asking {model.name}. This can take a few minutes.")
         solve(case, model.ask, box, tries=max(1, args.tries))
 
     for number, one in enumerate(case.tries, 1):
@@ -86,6 +88,9 @@ def run(args: argparse.Namespace) -> int:
         print(f"\nNo fix. The report is {page}")
         return 1
     patch.write_text(case.fix.change, encoding="utf-8", newline="")
+    if case.fix.copied:
+        print(f"Careful: only the tests knew {', '.join(case.fix.copied)}, and now the code contains "
+              f"{'it' if len(case.fix.copied) == 1 else 'them'}. The model may have copied the answer instead of working it out.")
     print(f"\nThere is a fix. Nothing in your project has changed.\nRead {page} first. If you agree, run this in the "
           f"project's folder:\n  {apply}")
     return 0

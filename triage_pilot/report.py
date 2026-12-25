@@ -33,12 +33,13 @@ pre span { display: block; padding: 0 1.1rem; min-width: fit-content; white-spac
 ul { margin: 0; padding-left: 1.3rem; }
 li { margin-bottom: 0.35rem; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.97em; }
+.careful { margin-top: 1rem; padding: 0.8rem 1.1rem; border: 1px solid var(--yellow); border-radius: 10px; }
 details { margin-top: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
 summary { padding: 0.65rem 1rem; cursor: pointer; overflow-wrap: anywhere; }
 details > p, details > ul { padding: 0 1rem 0.8rem; }
 details > ul { padding-left: 2.3rem; }
 details pre { border-radius: 0 0 10px 10px; }
-.top pre span { white-space: pre-wrap; min-width: 0; }
+.top pre span { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
 :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 """
 
@@ -66,7 +67,8 @@ def _count(outcomes: dict[str, str]) -> str:
 
 
 def _try(number: int, one: Try, is_open: bool) -> str:
-    return (f"<details{' open' if is_open else ''}><summary>Try {number}: {_safe(one.problem) or 'passed every check'}</summary>"
+    result = "The model found no fix." if one.gave_up else one.problem or "passed every check"
+    return (f"<details{' open' if is_open else ''}><summary>Try {number}: {_safe(result)}</summary>"
             f"{f'<p>{_safe(one.cause)}</p>' if one.cause else ''}{_lines(one.change) if one.change else ''}</details>")
 
 
@@ -79,6 +81,11 @@ def build(case: Case, apply: str) -> str:
                      f"<p>Read the change below. If you agree with it, run this in the project's folder:</p>{_plain(apply)}</div>")
         parts.append(f"<h2>The cause, according to the model</h2><p>{_safe(fix.cause) or 'It gave none.'}</p>")
         parts.append(f"<h2>The change</h2>{_lines(fix.change)}")
+        if fix.copied:
+            values = ", ".join(f"<code>{_safe(value)}</code>" for value in fix.copied)
+            parts.append(f'<p class="careful"><strong>Careful:</strong> only the tests knew {values}, and now the code '
+                         f"contains {'it' if len(fix.copied) == 1 else 'them'}. The model may have copied the answer "
+                         "instead of working it out.</p>")
         parts.append("<h2>What was checked</h2><ul>"
                      f"<li>The test failed before the change and passes after it.</li>"
                      f"<li>Every test that passed before still passes. Before: {_count(case.before.outcomes)}. "
@@ -88,12 +95,17 @@ def build(case: Case, apply: str) -> str:
                      '<p class="soft">Passing tests do not prove that a fix is right. The model could still have '
                      "misunderstood what the code is for.</p>")
     else:
-        last = case.tries[-1].problem if case.tries else "Nothing was tried."
-        parts.append(f'<div class="top no"><h1>No fix passed the checks.</h1><p>For {test}</p><p>{_safe(last)}</p></div>')
+        last = case.tries[-1] if case.tries else Try(problem="Nothing was tried.")
+        title, why = ("The model found no fix.", last.cause or "It did not say why.") if last.gave_up else ("No fix passed the checks.", last.problem)
+        parts.append(f'<div class="top no"><h1>{title}</h1><p>For {test}</p><p>{_safe(why)}</p></div>')
     if case.orders:
         items = "".join(f"<li><code>{_safe(o.path)}</code>, line {o.line}: {_safe(o.text)}</li>" for o in case.orders)
         parts.append("<h2>Text in the project that seems to talk to an AI</h2>"
                      f"<ul>{items}</ul><p class=\"soft\">The model was told not to follow it. Check that the change does not.</p>")
+    if case.too_long:
+        items = "".join(f"<li><code>{_safe(path)}</code></li>" for path in case.too_long)
+        parts.append(f"<h2>Too long to show to the model</h2><ul>{items}</ul>"
+                     '<p class="soft">The model did not see this, so it cannot find a bug in there.</p>')
     if case.tries:
         parts.append("<h2>Every try</h2>" + "".join(
             _try(n, t, is_open=not fix and n == len(case.tries)) for n, t in enumerate(case.tries, 1)))

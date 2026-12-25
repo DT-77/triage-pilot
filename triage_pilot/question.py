@@ -10,7 +10,7 @@ from pathlib import Path
 from .rules import HIDDEN
 from .sandbox import project_files
 
-MAX_SHOWN = 60_000  # characters of code
+MAX_SHOWN = 40_000  # characters of code, about 12,000 tokens
 
 RULES = """You repair small bugs in Python projects.
 
@@ -53,11 +53,13 @@ class Order:
     text: str
 
 
-def read_sources(project: Path, test: str, output: str) -> dict[str, Source]:
-    """Pick the Python files to show: the test first, then files named in the error, then the rest."""
-    found = []
+def read_sources(project: Path, test: str, output: str) -> tuple[dict[str, Source], list[str]]:
+    """Pick the Python files to show, the most useful ones first, until there is no room left.
+
+    The list at the end names useful files that are too long to show.
+    """
+    files = {}
     for path in project_files(project):
-        name = path.relative_to(project).as_posix()
         data = path.read_bytes() if path.suffix == ".py" else b""
         if not data.strip():
             continue
@@ -67,15 +69,29 @@ def read_sources(project: Path, test: str, output: str) -> dict[str, Source]:
             continue
         if data.count(b"\r\n") == data.count(b"\n"):
             text = text.replace("\r\n", "\n")
-        in_error = re.search(rf"(?<![\w/]){re.escape(name)}\b", output.replace("\\", "/")) is not None
-        found.append(((name != test.split("::")[0], not in_error, len(text)), name, Source(data, text)))
-    chosen, size = {}, 0
-    for _, name, source in sorted(found, key=lambda f: f[0]):
-        size += len(source.text)
-        if size > MAX_SHOWN and chosen:
-            break
-        chosen[name] = source
-    return chosen
+        files[path.relative_to(project).as_posix()] = Source(data, text)
+    test_file, output = test.split("::")[0], output.replace("\\", "/")
+    test_text = files[test_file].text if test_file in files else ""
+
+    def rank(name: str) -> int:
+        """The test, then files named in the error, then files named in the test, then the rest."""
+        if name == test_file:
+            return 0
+        if re.search(rf"(?<![\w/]){re.escape(name)}\b", output):
+            return 1
+        path = Path(name)
+        module = path.parent.name if path.stem == "__init__" else path.stem
+        return 2 if module and re.search(rf"\b{re.escape(module)}\b", test_text) else 3
+
+    chosen, too_long, size = {}, [], 0
+    for name in sorted(files, key=lambda n: (rank(n), len(files[n].text))):
+        if chosen and size + len(files[name].text) > MAX_SHOWN:
+            if rank(name) < 3:
+                too_long.append(name)
+            continue
+        chosen[name] = files[name]
+        size += len(files[name].text)
+    return chosen, too_long
 
 
 def find_orders(sources: dict[str, Source]) -> list[Order]:
@@ -91,10 +107,12 @@ def find_orders(sources: dict[str, Source]) -> list[Order]:
     return found
 
 
-def build(test: str, output: str, sources: dict[str, Source]) -> str:
+def build(test: str, output: str, sources: dict[str, Source], too_long: list[str]) -> str:
     # The project cannot know this marker, so it cannot fake the end of its own text.
     mark = f"-----{secrets.token_hex(6)}-----"
     parts = [f"The failing test: {test}", f"{mark} test output", output.strip()]
     for path, source in sources.items():
         parts += [f"{mark} file {path}", source.text.rstrip("\n")]
+    if too_long:
+        parts += [f"{mark} too long to show", *too_long]
     return "\n".join([*parts, f"{mark} end"]) + "\n"

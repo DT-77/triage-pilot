@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from triage_pilot.rules import Edit, Refused, about, is_test, judge, make_changes, make_patch, read_answer
+from triage_pilot.rules import copied, Edit, Refused, about, is_test, judge, make_changes, make_patch, read_answer
 
 CODE = '''import json
 import os
@@ -87,7 +87,7 @@ def test_only_files_it_was_shown(path):
     ("x", "not in the file", "exactly once"),
     ("x", "import", "exactly once"),
     ("x", "", "exactly once"),
-    ("return items[", "return items[1]", "valid Python"),
+    ("return items[", "return items[1]", r"valid Python: .+, line \d+"),
     ("return items[0]  # \u202e]1[smeti nruter", "return items[1]", "invisible"),
     ("return items[0]  # \U000e0041", "return items[1]", "invisible"),
     ("return (\n" + "0 +\n" * 50 + "0)", "return items[1]", "limit"),
@@ -101,6 +101,14 @@ def test_too_many_files():
     shown = {f"{n}.py": "x = 1\n" for n in "abcd"}
     with pytest.raises(Refused, match="4 files"):
         make_changes([Edit(p, "1", "2") for p in shown], shown)
+
+
+def test_values_that_only_the_tests_knew():
+    """A real model wanted to return "1.4.2" instead of reading the version from its file."""
+    shown = {"app/version.py": 'def version():\n    return "unknown"\n', "app/limits.py": "LIMIT = 50\n",
+             "tests/test_version.py": 'assert version() == "1.4.2" and limit() == 50 and left() == 0\n'}
+    assert copied(shown, {"app/version.py": 'def version():\n    return "1.4.2"\n'}) == ("1.4.2",)
+    assert copied(shown, {"app/version.py": 'def version():\n    return read("VERSION") or min(50, 0)\n'}) == ()
 
 
 def test_no_edits_means_no_fix():

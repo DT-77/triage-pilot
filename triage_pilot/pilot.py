@@ -10,10 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import question
-from .rules import Refused, about, judge, make_changes, make_patch, read_answer
+from .model import Unfinished
+from .rules import Refused, about, copied, judge, make_changes, make_patch, read_answer
 from .sandbox import Run, Sandbox
 
 Ask = Callable[[list[dict[str, str]]], str]
+AGAIN = ('Send a new answer in the same form. It has to be valid JSON, so put every text in double quotes, and inside it '
+         'write \\" for a double quote and \\n for a line break. Copy "find" from the file exactly as it is there.')
 
 
 class NothingToFix(Exception):
@@ -26,6 +29,8 @@ class Try:
     change: str = ""   # the patch, or what the model wanted if that was refused
     problem: str = ""  # empty if the fix passed every check
     after: Run = field(default_factory=Run)
+    gave_up: bool = False  # the model says that there is no good fix
+    copied: tuple[str, ...] = ()  # values in the change that only the tests knew
 
 
 @dataclass
@@ -34,6 +39,7 @@ class Case:
     test: str
     before: Run
     sources: dict[str, question.Source]
+    too_long: list[str]
     orders: list[question.Order]
     question: str
     tries: list[Try] = field(default_factory=list)
@@ -54,23 +60,26 @@ def open_case(project: Path, test: str, sandbox: Sandbox) -> Case:
         raise NothingToFix(f"There is no test called {test}. What ran:\n{known}")
     if not {"failed", "error"} & set(results.values()):
         raise NothingToFix(f"{test} does not fail here: {', '.join(sorted(set(results.values())))}.")
-    sources = question.read_sources(project, test, before.output)
-    return Case(project, test, before, sources, question.find_orders(sources),
-                question.build(test, before.output, sources))
+    sources, too_long = question.read_sources(project, test, before.output)
+    return Case(project, test, before, sources, too_long, question.find_orders(sources),
+                question.build(test, before.output, sources, too_long))
 
 
 def solve(case: Case, ask: Ask, sandbox: Sandbox, tries: int = 3) -> None:
     messages = [{"role": "system", "content": question.RULES}, {"role": "user", "content": case.question}]
     for _ in range(tries):
-        answer = ask(messages)
+        try:
+            answer = ask(messages)
+        except Unfinished as exc:
+            case.tries.append(Try(problem=str(exc)))
+            continue
         result = check(case, answer, sandbox)
         case.tries.append(result)
-        if not result.problem:
+        if not result.problem or result.gave_up:  # pushing for a fix would only lead to a bad one
             return
         messages += [
             {"role": "assistant", "content": answer},
-            {"role": "user", "content": f"That did not work. {result.problem}\n{result.after.output}\n"
-                                        "Send a new answer in the same form."},
+            {"role": "user", "content": f"That did not work. {result.problem}\n{result.after.output}\n{AGAIN}"},
         ]
 
 
@@ -80,8 +89,11 @@ def check(case: Case, answer: str, sandbox: Sandbox) -> Try:
         cause, edits = read_answer(answer)
     except Refused as exc:
         return Try(problem=f"Refused. {exc}")
+    if not edits:
+        return Try(cause, problem=f"The model found no fix. {cause}".strip(), gave_up=True)
     try:
-        new = make_changes(edits, {path: source.text for path, source in case.sources.items()})
+        shown = {path: source.text for path, source in case.sources.items()}
+        new = make_changes(edits, shown)
     except Refused as exc:
         wanted = "\n".join(f"{e.path}\n{_marked('-', e.find)}\n{_marked('+', e.replace)}" for e in edits)
         return Try(cause, wanted, f"Refused. {exc}")
@@ -90,7 +102,7 @@ def check(case: Case, answer: str, sandbox: Sandbox) -> Try:
                        {path: changed.decode() for path, changed in data.items()})
     after = sandbox.run(case.project, data)
     wrong = [after.problem] if after.problem else judge(case.test, case.before.outcomes, after.outcomes)
-    return Try(cause, patch, f"Failed. {' '.join(wrong)}" if wrong else "", after)
+    return Try(cause, patch, f"Failed. {' '.join(wrong)}" if wrong else "", after, copied=copied(shown, new))
 
 
 def _marked(sign: str, text: str) -> str:
