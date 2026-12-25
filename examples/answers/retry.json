@@ -1,0 +1,10 @@
+{
+  "cause": "delay() never uses max_delay, so the waiting time keeps doubling without a limit.",
+  "edits": [
+    {
+      "path": "net/retry.py",
+      "find": "return base * 2 ** attempt",
+      "replace": "return min(base * 2 ** attempt, max_delay)"
+    }
+  ]
+}

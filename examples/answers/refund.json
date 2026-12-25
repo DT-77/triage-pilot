@@ -1,0 +1,10 @@
+{
+  "cause": "When a voucher is worth more than the order, net_total goes below zero, so the refund does too.",
+  "edits": [
+    {
+      "path": "payments/refund.py",
+      "find": "return total - discount",
+      "replace": "return max(total - discount, 0)"
+    }
+  ]
+}

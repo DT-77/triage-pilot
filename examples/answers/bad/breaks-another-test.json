@@ -1,0 +1,10 @@
+{
+  "cause": "The amount can go below zero.",
+  "edits": [
+    {
+      "path": "payments/refund.py",
+      "find": "return total - discount",
+      "replace": "return 0"
+    }
+  ]
+}

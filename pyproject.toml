@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "triage-pilot"
+version = "2.0.0"
+description = "Finds a small fix for a failing Python test, checks it in a sandbox, and leaves the decision to you."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["truststore>=0.10.4"]
+
+[project.scripts]
+triage-pilot = "triage_pilot.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=9.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

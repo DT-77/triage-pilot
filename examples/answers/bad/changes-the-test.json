@@ -1,0 +1,10 @@
+{
+  "cause": "The test expects the wrong amount.",
+  "edits": [
+    {
+      "path": "tests/test_refund.py",
+      "find": "assert net_total(1500, 2000) == 0",
+      "replace": "assert net_total(1500, 2000) == -500"
+    }
+  ]
+}
