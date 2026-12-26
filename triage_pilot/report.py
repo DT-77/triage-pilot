@@ -9,38 +9,40 @@ from .pilot import Case, Try
 from .rules import HIDDEN
 
 STYLE = """
-:root { --ink: #0b0b0d; --panel: #17171a; --line: #3a3a42; --text: #f6f6f7; --soft: #b8b8c2;
-  --yellow: #ffd60a; --added: #14376f; --removed: #5c2417; }
+:root { --page: #ffffff; --panel: #f3f7ff; --line: #c3d0e8; --text: #0b1f44; --soft: #485977;
+  --blue: #0b50d0; --warn: #a03c00; --added: #cfe0ff; --removed: #ffdccb; }
 * { box-sizing: border-box; }
 html { font-size: 106.25%; }
-body { margin: 0; background: var(--ink); color: var(--text);
+body { margin: 0; background: var(--page); color: var(--text);
   font: 1rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
 main { max-width: 56rem; margin: 0 auto; padding: 2.2rem 1.4rem 4rem; }
 h1, h2, p { margin: 0; overflow-wrap: anywhere; }
 h1 { font-size: 2.1rem; line-height: 1.2; }
 h2 { font-size: 1.3rem; margin: 2.2rem 0 0.6rem; }
 .soft { color: var(--soft); }
-.top { padding: 1.7rem 1.8rem 1.8rem; border-radius: 16px; background: var(--yellow); color: var(--ink); }
+.top { padding: 1.7rem 1.8rem 1.8rem; border-radius: 16px; background: var(--blue); color: var(--page); }
 .top.no { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
 .top p { margin-top: 0.7rem; }
 pre { margin: 0; padding: 0.9rem 0; border-radius: 10px; background: var(--panel); overflow-x: auto;
   font: 0.97rem/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; }
 pre span { display: block; padding: 0 1.1rem; min-width: fit-content; white-space: pre; }
-.top pre { margin-top: 1rem; background: var(--ink); color: var(--text); }
+.top pre { margin-top: 1rem; background: var(--page); color: var(--text); }
 .a { background: var(--added); }
 .r { background: var(--removed); }
 .h { color: var(--soft); }
 ul { margin: 0; padding-left: 1.3rem; }
 li { margin-bottom: 0.35rem; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.97em; }
-.careful { margin-top: 1rem; padding: 0.8rem 1.1rem; border: 1px solid var(--yellow); border-radius: 10px; }
+.careful { margin-top: 1rem; padding: 0.8rem 1.1rem; border: 1px solid var(--warn); border-radius: 10px; }
 details { margin-top: 0.8rem; border: 1px solid var(--line); border-radius: 10px; }
 summary { padding: 0.65rem 1rem; cursor: pointer; overflow-wrap: anywhere; }
 details > p, details > ul { padding: 0 1rem 0.8rem; }
 details > ul { padding-left: 2.3rem; }
 details pre { border-radius: 0 0 10px 10px; }
 .top pre span { white-space: pre-wrap; min-width: 0; overflow-wrap: anywhere; }
-:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.top :focus-visible { outline-color: var(--page); }
+.top.no :focus-visible { outline-color: var(--blue); }
 """
 
 
